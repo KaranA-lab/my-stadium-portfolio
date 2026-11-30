@@ -6,7 +6,7 @@ import { useProgress } from '@react-three/drei';
 import { Physics } from '@react-three/rapier';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { cameraZoomStartedAtom, goalBannerAtom, projectsFoundAtom } from '../state/atoms';
-import { game, on, store, requestLock, releaseLock, placeBallInFront } from '../state/gamestate';
+import { game, on, store, placeBallInFront } from '../state/gamestate';
 import { useStadiumLayout } from '../utils/stadiumlayout';
 import { unlockAudio, startCrowd, stopCrowd, cheer, playNet } from '../utils/sounds';
 import { glass } from '../utils/glass';
@@ -118,8 +118,8 @@ export default function StadiumExperience() {
           store.set(goalBannerAtom, null);
           if (game.phase !== 'play') return;
           game.overlayOpen = true;
+          game.stroke = null;
           setActiveGoal(index);
-          releaseLock();
         }, 1800);
       }),
     []
@@ -135,18 +135,11 @@ export default function StadiumExperience() {
     }
   }, [zoomStarted]);
 
-  useEffect(
-    () => () => {
-      stopCrowd();
-      releaseLock();
-    },
-    []
-  );
+  useEffect(() => () => stopCrowd(), []);
 
   const handleEnter = () => {
     unlockAudio();
     setZoomStarted(true);
-    requestLock();
   };
 
   const handleKeepPlaying = () => {
@@ -154,7 +147,6 @@ export default function StadiumExperience() {
     setActiveGoal(null);
     game.overlayOpen = false;
     placeBallInFront();
-    requestLock();
   };
 
   return (
@@ -185,7 +177,7 @@ export default function StadiumExperience() {
 
       {!zoomStarted && <EnterButton onEnter={handleEnter} />}
 
-      <GameHud overlayOpen={activeGoal !== null} isMobile={isMobile} />
+      <GameHud overlayOpen={activeGoal !== null} />
 
       {isMobile && zoomStarted && (
         <MobileJoystick

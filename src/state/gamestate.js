@@ -14,8 +14,10 @@ export const GOAL_HEIGHT = 2.44;
 export const GOAL_DEPTH_TOP = 0.9; // roof of the net, behind the crossbar
 export const GOAL_DEPTH_BOTTOM = 2.0; // where the net meets the grass
 export const POST_RADIUS = 0.06;
-export const WALK_SPEED = 5.4;
-export const SPRINT_SPEED = 8.4;
+export const RUN_SPEED = 7; // brisk dribbling pace, no sprint key needed
+export const BACK_SPEED = 4;
+export const TURN_SPEED = 2.1; // radians per second for A / D
+export const VIEW_PITCH = -0.28; // camera tilted down so the ball stays in view
 export const ROLL_DAMPING = 0.45; // grass slowing a rolling ball
 export const SHOOTING_RANGE = 30; // metres from a goal where the shot prompt appears
 export const BOARD_GAP_SIDE = 4; // LED boards: distance outside the touchlines
@@ -32,13 +34,12 @@ export const PROJECT_TITLES = [
 
 export const game = {
   phase: 'intro', // 'intro' (orbiting overview) | 'entering' (fly-in) | 'play' (first person)
-  locked: false, // pointer lock active
   overlayOpen: false, // project card on screen
   layout: null,
   canvas: null,
   input: { keys: new Set(), joystick: null },
-  look: { yaw: -Math.PI / 2, pitch: -0.32 },
-  player: { pos: new THREE.Vector3(), vel: new THREE.Vector3() },
+  look: { yaw: -Math.PI / 2, pitch: VIEW_PITCH },
+  player: { pos: new THREE.Vector3(), vel: new THREE.Vector3(), turning: false },
   ball: { body: null, possessed: false },
   shot: null, // active curved shot
   stroke: null, // shot being drawn
@@ -66,22 +67,6 @@ export const store = getDefaultStore();
 
 export function showToast(text) {
   store.set(toastAtom, { text, id: performance.now() });
-}
-
-// Capture the mouse for first-person look (needs a click or key press first).
-export function requestLock() {
-  const canvas = game.canvas;
-  if (!canvas || document.pointerLockElement === canvas) return;
-  try {
-    const result = canvas.requestPointerLock();
-    if (result?.catch) result.catch(() => {});
-  } catch {
-    // Browser refused (e.g. too soon after Esc); the "click to play" card stays up.
-  }
-}
-
-export function releaseLock() {
-  if (document.pointerLockElement) document.exitPointerLock();
 }
 
 // --- pitch layout -----------------------------------------------------------
@@ -123,7 +108,7 @@ export function buildLayout(length, width) {
 // Spawn: ball on the centre spot, player just behind it facing the right-hand goal.
 export function resetPlayerAndBall() {
   game.look.yaw = -Math.PI / 2;
-  game.look.pitch = -0.32;
+  game.look.pitch = VIEW_PITCH;
   game.player.pos.set(-1.55, 0, 0);
   game.player.vel.set(0, 0, 0);
   placeBall(0, 0);

@@ -1,21 +1,15 @@
 // src/components/gamehud.jsx
-// Everything drawn over the 3D view while playing: crosshair, the shot line you
-// draw, an arrow pointing to the ball when it's off screen, prompts and banners.
+// Everything drawn over the 3D view while playing: the shot line you draw, an
+// arrow pointing to the ball when it's off screen, prompts and banners.
 import React, { useEffect, useRef, useState } from 'react';
 import { useAtomValue } from 'jotai';
-import { gamePhaseAtom, pointerLockedAtom, nearGoalAtom, goalBannerAtom, toastAtom } from '../state/atoms';
-import { game, requestLock, PROJECT_TITLES } from '../state/gamestate';
+import { gamePhaseAtom, nearGoalAtom, goalBannerAtom, toastAtom } from '../state/atoms';
+import { game, PROJECT_TITLES } from '../state/gamestate';
 import { glass, glassDark } from '../utils/glass';
 
 const CONTROLS = [
   ['W A S D', 'Move and dribble'],
-  ['Mouse', 'Look around'],
-  ['Shift', 'Sprint'],
-  ['Hold click + draw', 'Shoot. Bend the line to curve it'],
-  ['Space', 'Quick shot at the crosshair'],
-  ['R', 'Ball back to your feet'],
-  ['H', 'Show / hide these controls'],
-  ['Esc', 'Pause'],
+  ['Click or draw', 'Shoot. Curve the line to bend it'],
 ];
 
 function drawStroke(ctx, points, alpha, live) {
@@ -95,17 +89,6 @@ function OverlayCanvas() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       const playing = game.phase === 'play' && !game.overlayOpen;
-      if (playing && game.locked && !game.stroke) {
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
-        ctx.beginPath();
-        ctx.arc(w / 2, h / 2, 2.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(w / 2, h / 2, 9, 0, Math.PI * 2);
-        ctx.stroke();
-      }
       if (game.stroke) {
         drawStroke(ctx, game.stroke.points, 1, true);
       } else if (game.lastStroke) {
@@ -156,28 +139,19 @@ function Toast() {
   );
 }
 
-export default function GameHud({ overlayOpen, isMobile }) {
+export default function GameHud({ overlayOpen }) {
   const phase = useAtomValue(gamePhaseAtom);
-  const locked = useAtomValue(pointerLockedAtom);
   const nearGoal = useAtomValue(nearGoalAtom);
   const banner = useAtomValue(goalBannerAtom);
   const playing = phase === 'play';
-  const paused = playing && !locked && !overlayOpen && !isMobile;
-  const [showControls, setShowControls] = useState(true);
+  const [showIntro, setShowIntro] = useState(false);
 
-  // Controls card shows for the first few seconds, then H toggles it.
+  // A short "how to play" card when you first land on the pitch.
   useEffect(() => {
     if (!playing) return;
-    setShowControls(true);
-    const id = setTimeout(() => setShowControls(false), 12000);
-    const onKey = (e) => {
-      if (e.code === 'KeyH') setShowControls((v) => !v);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      clearTimeout(id);
-      window.removeEventListener('keydown', onKey);
-    };
+    setShowIntro(true);
+    const id = setTimeout(() => setShowIntro(false), 6000);
+    return () => clearTimeout(id);
   }, [playing]);
 
   return (
@@ -185,27 +159,7 @@ export default function GameHud({ overlayOpen, isMobile }) {
       <OverlayCanvas />
       <Toast />
 
-      {playing && !paused && !overlayOpen && !showControls && (
-        <div
-          style={{
-            ...glassDark,
-            position: 'fixed',
-            left: '1.25rem',
-            bottom: '1.25rem',
-            padding: '0.35rem 0.8rem',
-            borderRadius: '999px',
-            fontSize: '0.75rem',
-            letterSpacing: '0.08em',
-            zIndex: 7,
-            opacity: 0.7,
-            pointerEvents: 'none',
-          }}
-        >
-          H · CONTROLS
-        </div>
-      )}
-
-      {playing && !paused && !overlayOpen && showControls && (
+      {playing && !overlayOpen && (
         <div
           style={{
             ...glassDark,
@@ -214,23 +168,45 @@ export default function GameHud({ overlayOpen, isMobile }) {
             bottom: '1.25rem',
             padding: '0.8rem 1rem',
             borderRadius: '0.9rem',
-            fontSize: '0.78rem',
-            lineHeight: 1.75,
+            fontSize: '0.85rem',
+            lineHeight: 1.8,
             zIndex: 7,
-            opacity: 0.85,
             pointerEvents: 'none',
           }}
         >
           {CONTROLS.map(([key, label]) => (
-            <div key={key} style={{ display: 'flex', gap: '0.7rem' }}>
-              <span style={{ minWidth: '7.5rem', fontWeight: 600, letterSpacing: '0.05em' }}>{key}</span>
-              <span style={{ opacity: 0.8 }}>{label}</span>
+            <div key={key} style={{ display: 'flex', gap: '0.8rem' }}>
+              <span style={{ minWidth: '6.5rem', fontWeight: 600, letterSpacing: '0.05em' }}>{key}</span>
+              <span style={{ opacity: 0.85 }}>{label}</span>
             </div>
           ))}
         </div>
       )}
 
-      {playing && !paused && !overlayOpen && nearGoal !== null && banner === null && (
+      {playing && !overlayOpen && showIntro && nearGoal === null && (
+        <div
+          style={{
+            ...glass,
+            position: 'fixed',
+            left: '50%',
+            top: '5.2rem',
+            transform: 'translateX(-50%)',
+            padding: '0.85rem 1.6rem',
+            borderRadius: '1rem',
+            textAlign: 'center',
+            zIndex: 7,
+            pointerEvents: 'none',
+            animation: 'goalPop 0.4s ease both',
+          }}
+        >
+          <div style={{ fontSize: '1.15rem', fontWeight: 600 }}>Score in a goal to open that project</div>
+          <div style={{ fontSize: '0.85rem', opacity: 0.85, marginTop: '0.2rem' }}>
+            Run with W, turn with A and D, then click the goal to shoot
+          </div>
+        </div>
+      )}
+
+      {playing && !overlayOpen && nearGoal !== null && banner === null && (
         <div
           style={{
             ...glass,
@@ -251,7 +227,7 @@ export default function GameHud({ overlayOpen, isMobile }) {
             {game.scored.has(nearGoal) ? '  ·  OPENED' : ''}
           </div>
           <div style={{ fontSize: '1.15rem', fontWeight: 600, margin: '0.15rem 0 0.3rem' }}>{PROJECT_TITLES[nearGoal]}</div>
-          <div style={{ fontSize: '0.8rem', opacity: 0.8 }}>Hold left click and draw a line to the goal. Bend it to curve the shot.</div>
+          <div style={{ fontSize: '0.85rem', opacity: 0.85 }}>Click the goal to shoot, or draw a curved line to bend it in</div>
         </div>
       )}
 
@@ -287,36 +263,6 @@ export default function GameHud({ overlayOpen, isMobile }) {
         </div>
       )}
 
-      {paused && (
-        <div
-          onClick={requestLock}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9,
-            cursor: 'pointer',
-            background: 'rgba(5,2,10,0.25)',
-          }}
-        >
-          <div style={{ ...glass, padding: '1.8rem 2.4rem', borderRadius: '1.4rem', textAlign: 'center', maxWidth: 420 }}>
-            <div style={{ fontSize: '2rem', fontWeight: 700, letterSpacing: '0.12em' }}>CLICK TO PLAY</div>
-            <div style={{ fontSize: '0.85rem', opacity: 0.8, margin: '0.4rem 0 1.2rem' }}>
-              Score in a goal to open that project
-            </div>
-            <div style={{ textAlign: 'left', fontSize: '0.85rem', lineHeight: 1.9 }}>
-              {CONTROLS.map(([key, label]) => (
-                <div key={key} style={{ display: 'flex', gap: '1rem' }}>
-                  <span style={{ minWidth: '8.5rem', fontWeight: 600 }}>{key}</span>
-                  <span style={{ opacity: 0.8 }}>{label}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }

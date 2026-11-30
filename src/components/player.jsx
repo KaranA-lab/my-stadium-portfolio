@@ -2,26 +2,27 @@
 // First-person controller and camera.
 //  - Before ENTER: slow drone orbit of the stadium.
 //  - On ENTER: camera swoops down to eye height behind the ball.
-//  - Playing: mouse looks around, WASD moves relative to where you look and
-//    dribbles the ball, holding left click and drawing a line shoots. The
-//    drawn line's end is where the ball goes; its bend is how much it curves.
+//  - Playing (kept deliberately simple):
+//      W / S  run forward / back with the ball,  A / D  turn left / right
+//      Mouse  click where you want the ball to go, or draw a curved line to bend it
+//    The ball comes back to your feet by itself after a missed shot.
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useBeforePhysicsStep } from '@react-three/rapier';
 import { useAtomValue } from 'jotai';
 import * as THREE from 'three';
-import { cameraZoomStartedAtom, gamePhaseAtom, nearGoalAtom, pointerLockedAtom } from '../state/atoms';
+import { cameraZoomStartedAtom, gamePhaseAtom, nearGoalAtom } from '../state/atoms';
 import {
   game,
   store,
   showToast,
-  releaseLock,
   resetPlayerAndBall,
   placeBallInFront,
   BALL_RADIUS,
   EYE_HEIGHT,
-  WALK_SPEED,
-  SPRINT_SPEED,
+  RUN_SPEED,
+  BACK_SPEED,
+  TURN_SPEED,
   ROLL_DAMPING,
   GOAL_WIDTH,
   GOAL_HEIGHT,
@@ -30,9 +31,10 @@ import {
 } from '../state/gamestate';
 import { playKick } from '../utils/sounds';
 
-const SENSITIVITY = 0.0022;
 const GRAVITY = 9.81;
 const STEP = 1 / 60; // physics step
+const CLICK_PX = 25; // shorter than this = a click, not a drawn line
+const BALL_RETURN_AFTER = 2; // seconds a lost ball sits still before it comes back
 const UP = new THREE.Vector3(0, 1, 0);
 const ORIGIN = new THREE.Vector3(0, 2, 0);
 
@@ -49,6 +51,7 @@ const setAtom = (atom, value) => {
 };
 const clamp = THREE.MathUtils.clamp;
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const pressed = (keys, ...codes) => codes.some((c) => keys.has(c));
 
 function forward(yaw, out) {
   return out.set(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -75,7 +78,7 @@ function pushOutOfGoals(pos) {
   }
 }
 
-// Where in the world the end of the drawn line points.
+// Where in the world the end of the drawn line (or the click) points.
 function aimPoint(ray, ballPos) {
   const layout = game.layout;
   let best = null;
@@ -96,7 +99,7 @@ function aimPoint(ray, ballPos) {
     // Aim just behind the goal line so the ball ends up in the net.
     return new THREE.Vector3(best.x, Math.max(best.y, BALL_RADIUS), -0.7).applyMatrix4(best.goal.matrix);
   }
-  // Not at a goal: aim at the grass under the line's end, or far along it.
+  // Not at a goal: aim at the grass under the pointer, or far along it.
   const { origin, direction } = ray;
   if (direction.y < -0.01) {
     const t = (BALL_RADIUS - origin.y) / direction.y;
@@ -112,11 +115,13 @@ function aimPoint(ray, ballPos) {
 export default function Player() {
   const { camera } = useThree();
   const get = useThree((s) => s.get);
+  const gl = useThree((s) => s.gl);
   const zoomStarted = useAtomValue(cameraZoomStartedAtom);
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const fly = useRef({ progress: 0, fromPos: new THREE.Vector3(), fromQuat: new THREE.Quaternion() });
   const bob = useRef(0);
   const hudTimer = useRef(0);
+  const idleBall = useRef(0);
 
   // --- phase changes from the ENTER button / navbar --------------------------
   useEffect(() => {
@@ -134,7 +139,6 @@ export default function Player() {
       game.stroke = null;
       setAtom(gamePhaseAtom, 'intro');
       setAtom(nearGoalAtom, null);
-      releaseLock();
     }
   }, [zoomStarted, camera]);
 
@@ -151,11 +155,11 @@ export default function Player() {
 
   const launchShot = (points) => {
     const body = game.ball.body;
-    if (!body || !game.ball.possessed || points.length < 2) return;
+    if (!body || points.length < 2) return;
     const S = points[0];
     const E = points[points.length - 1];
     const len = Math.hypot(E.x - S.x, E.y - S.y);
-    if (len < 35) return;
+    if (len < 10) return;
     const duration = Math.max(80, E.t - S.t);
 
     // How far the line bows sideways (positive = to the right).
@@ -175,10 +179,7 @@ export default function Player() {
     const T = aimPoint(raycaster.ray, B);
     const D = T.clone().sub(B);
     let flat = Math.hypot(D.x, D.z);
-    if (flat < 2) {
-      showToast('Draw the line further out, towards where you want the ball to go');
-      return;
-    }
+    if (flat < 2) return;
     if (flat > 55) {
       D.x *= 55 / flat;
       D.z *= 55 / flat;
@@ -186,7 +187,7 @@ export default function Player() {
     }
 
     // Faster swipe = harder shot. Slow swipes become chips.
-    const speed = clamp(15 + (len / duration) * 7, 15, 33);
+    const speed = clamp(15 + (len / duration) * 7, 17, 32);
     const tf = Math.max(0.35, flat / speed);
     const dir = v2.set(D.x / flat, 0, D.z / flat);
     const right = new THREE.Vector3(-dir.z, 0, dir.x);
@@ -211,102 +212,93 @@ export default function Player() {
     playKick(clamp(speed / 30, 0.4, 1));
   };
 
-  // --- input ------------------------------------------------------------------
+  // --- input: keyboard + ordinary mouse / touch (no pointer lock) -------------
   useEffect(() => {
     const keys = game.input.keys;
-    const canPlay = () => game.phase === 'play' && game.locked && !game.overlayOpen;
+    const canvas = gl.domElement;
+    canvas.style.touchAction = 'none'; // let a finger draw instead of scrolling
+    const canPlay = () => game.phase === 'play' && !game.overlayOpen;
+    const GAME_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
     const onKeyDown = (e) => {
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) && game.phase !== 'intro') {
-        e.preventDefault();
-      }
+      if (GAME_KEYS.includes(e.code) && game.phase !== 'intro') e.preventDefault();
       keys.add(e.code);
-      if (!canPlay() || e.repeat) return;
-      if (e.code === 'KeyR') {
-        placeBallInFront();
-      } else if (e.code === 'Space') {
-        if (!game.ball.possessed) {
-          showToast('Walk into the ball first');
-          return;
-        }
-        // Quick shot: straight at the crosshair.
-        const start = ballOnScreen();
-        const { size } = get();
-        if (!start) return;
-        const now = performance.now();
-        launchShot([
-          { ...start, t: now - 260 },
-          { x: size.width / 2, y: size.height / 2, t: now },
-        ]);
-      }
     };
     const onKeyUp = (e) => keys.delete(e.code);
     const onBlur = () => keys.clear();
 
-    const onMouseMove = (e) => {
-      if (!canPlay()) return;
-      const mx = clamp(e.movementX, -300, 300);
-      const my = clamp(e.movementY, -300, 300);
-      const s = game.stroke;
-      if (s) {
-        const { size } = get();
-        s.cursor.x = clamp(s.cursor.x + mx, 0, size.width);
-        s.cursor.y = clamp(s.cursor.y + my, 0, size.height);
-        const last = s.points[s.points.length - 1];
-        if (Math.hypot(s.cursor.x - last.x, s.cursor.y - last.y) > 3) {
-          s.points.push({ x: s.cursor.x, y: s.cursor.y, t: performance.now() });
-        }
-      } else {
-        game.look.yaw -= mx * SENSITIVITY;
-        game.look.pitch = clamp(game.look.pitch - my * SENSITIVITY, -1.35, 1.05);
-      }
+    const toCanvas = (e) => {
+      const r = canvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top, t: performance.now() };
     };
-    const onMouseDown = (e) => {
-      if (e.button !== 0 || !canPlay()) return;
+    const onPointerDown = (e) => {
+      if (!canPlay() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      e.preventDefault();
+      canvas.setPointerCapture?.(e.pointerId);
+      const p = toCanvas(e);
+      game.stroke = { points: [p], pointerId: e.pointerId };
+    };
+    const onPointerMove = (e) => {
+      const s = game.stroke;
+      if (!s || e.pointerId !== s.pointerId) return;
+      const p = toCanvas(e);
+      const last = s.points[s.points.length - 1];
+      if (Math.hypot(p.x - last.x, p.y - last.y) > 3) s.points.push(p);
+    };
+    const onPointerUp = (e) => {
+      const s = game.stroke;
+      if (!s || e.pointerId !== s.pointerId) return;
+      game.stroke = null;
+      if (!canPlay()) return;
+      const end = toCanvas(e);
+      s.points.push(end);
+      const first = s.points[0];
+      const drawn = Math.hypot(end.x - first.x, end.y - first.y) >= CLICK_PX;
+
       if (!game.ball.possessed) {
-        showToast('Walk into the ball first, then draw your shot');
+        showToast('Run into the ball with W first');
         return;
       }
-      const { size } = get();
-      const start = ballOnScreen() || { x: size.width / 2, y: size.height * 0.85 };
-      game.stroke = { points: [{ ...start, t: performance.now() }], cursor: { ...start } };
-    };
-    const onMouseUp = (e) => {
-      if (e.button !== 0 || !game.stroke) return;
-      const s = game.stroke;
-      game.stroke = null;
-      game.lastStroke = { points: s.points, released: performance.now() };
-      if (canPlay()) launchShot(s.points);
-    };
-    const onLockChange = () => {
-      game.locked = !!game.canvas && document.pointerLockElement === game.canvas;
-      if (!game.locked) {
-        game.stroke = null;
-        keys.clear();
+      if (drawn) {
+        // A drawn line: its end is the target, its bend is the curve.
+        game.lastStroke = { points: s.points, released: performance.now() };
+        launchShot(s.points);
+      } else {
+        // A click: straight shot from the ball to where you clicked.
+        const start = ballOnScreen() || { x: end.x, y: get().size.height * 0.9 };
+        const line = [
+          { ...start, t: end.t - 280 },
+          { x: end.x, y: end.y, t: end.t },
+        ];
+        game.lastStroke = { points: line, released: performance.now() };
+        launchShot(line);
       }
-      setAtom(pointerLockedAtom, game.locked);
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('mouseup', onMouseUp);
-    document.addEventListener('pointerlockchange', onLockChange);
-    onLockChange();
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('mouseup', onMouseUp);
-      document.removeEventListener('pointerlockchange', onLockChange);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerUp);
     };
     // launchShot/ballOnScreen only read refs and the store
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [camera, get]);
+  }, [camera, get, gl]);
+
+  // Crosshair cursor while playing hints that the mouse aims.
+  useEffect(() => {
+    gl.domElement.style.cursor = zoomStarted ? 'crosshair' : '';
+  }, [gl, zoomStarted]);
 
   // --- ball control, runs every physics step --------------------------------
   useBeforePhysicsStep((world) => {
@@ -341,19 +333,31 @@ export default function Player() {
     const p = game.player.pos;
     const pv = game.player.vel;
     const dist = Math.hypot(t.x - p.x, t.z - p.z);
+    const ballSpeed = Math.hypot(v.x, v.z);
     if (game.phase !== 'play' || game.overlayOpen || game.scoredFrom !== null) game.ball.possessed = false;
-    else if (!game.shot && dist < 2.3 && t.y < 0.45 && Math.hypot(v.x, v.z) < 12) game.ball.possessed = true;
-    else if (dist > 3.2) game.ball.possessed = false;
+    else if (!game.shot && dist < 2.6 && t.y < 0.45 && ballSpeed < 12) game.ball.possessed = true;
+    else if (dist > 3.4) game.ball.possessed = false;
+
+    // A missed ball that has stopped away from you rolls back to your feet.
+    if (!game.ball.possessed && !game.shot && game.phase === 'play' && !game.overlayOpen && game.scoredFrom === null) {
+      idleBall.current = ballSpeed < 0.6 ? idleBall.current + h : 0;
+      if (idleBall.current > BALL_RETURN_AFTER) {
+        idleBall.current = 0;
+        placeBallInFront();
+      }
+    } else {
+      idleBall.current = 0;
+    }
     if (!game.ball.possessed) return;
 
     const speed = Math.hypot(pv.x, pv.z);
-    if (speed > 0.35) {
-      // Dribble: keep the ball rolling just ahead of you, in the direction you look.
+    if (speed > 0.3 || game.player.turning) {
+      // Dribble: keep the ball rolling just ahead of you, in the direction you face.
       const lead = 1.8 + speed * 0.08;
       const fx = -Math.sin(game.look.yaw);
       const fz = -Math.cos(game.look.yaw);
-      let vx = pv.x + (p.x + fx * lead - t.x) * 7;
-      let vz = pv.z + (p.z + fz * lead - t.z) * 7;
+      let vx = pv.x + (p.x + fx * lead - t.x) * 8;
+      let vz = pv.z + (p.z + fz * lead - t.z) * 8;
       const m = Math.hypot(vx, vz);
       if (m > 16) {
         vx *= 16 / m;
@@ -388,7 +392,6 @@ export default function Player() {
     }
 
     const pos = game.player.pos;
-    const yaw = game.look.yaw;
 
     if (game.phase === 'entering') {
       const f = fly.current;
@@ -404,7 +407,7 @@ export default function Player() {
       // Look at the ball on the way down, then settle into the player's view.
       m4.lookAt(camera.position, v3.set(0, BALL_RADIUS, 0), UP);
       q1.setFromRotationMatrix(m4);
-      q2.setFromEuler(euler.set(game.look.pitch, yaw, 0, 'YXZ'));
+      q2.setFromEuler(euler.set(game.look.pitch, game.look.yaw, 0, 'YXZ'));
       camera.quaternion.slerpQuaternions(f.fromQuat, q1, Math.min(1, k * 1.6));
       camera.quaternion.slerp(q2, THREE.MathUtils.smoothstep(k, 0.65, 1));
       setFov(camera, 72, dt);
@@ -415,31 +418,27 @@ export default function Player() {
       return;
     }
 
-    // --- play: WASD relative to where you're looking -----------------------
+    // --- play: W/S run, A/D turn ------------------------------------------------
     const keys = game.input.keys;
-    let fwdIn = 0;
-    let rightIn = 0;
-    if (game.locked && !game.overlayOpen) {
-      fwdIn = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-      rightIn = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    let move = 0;
+    let turn = 0;
+    if (!game.overlayOpen) {
+      move = (pressed(keys, 'KeyW', 'ArrowUp') ? 1 : 0) - (pressed(keys, 'KeyS', 'ArrowDown') ? 1 : 0);
+      turn = (pressed(keys, 'KeyA', 'ArrowLeft') ? 1 : 0) - (pressed(keys, 'KeyD', 'ArrowRight') ? 1 : 0);
+      const joy = game.input.joystick;
+      if (joy) {
+        move = clamp(move - joy.y, -1, 1);
+        turn = clamp(turn - joy.x, -1, 1);
+      }
     }
-    const joy = game.input.joystick;
-    if (joy && !game.overlayOpen) {
-      fwdIn -= joy.y;
-      rightIn += joy.x;
-    }
-    const n = Math.hypot(fwdIn, rightIn);
-    if (n > 1) {
-      fwdIn /= n;
-      rightIn /= n;
-    }
-    const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
-    const maxSpeed = sprint ? SPRINT_SPEED : WALK_SPEED;
+    game.look.yaw += turn * TURN_SPEED * dt;
+    game.player.turning = turn !== 0;
+    const yaw = game.look.yaw;
+
     const fwd = forward(yaw, v1);
-    const right = v2.set(Math.cos(yaw), 0, -Math.sin(yaw));
-    const target = v3.copy(fwd).multiplyScalar(fwdIn * maxSpeed).addScaledVector(right, rightIn * maxSpeed);
+    const target = v2.copy(fwd).multiplyScalar(move > 0 ? move * RUN_SPEED : move * BACK_SPEED);
     const vel = game.player.vel;
-    vel.lerp(target, 1 - Math.exp(-dt * 11));
+    vel.lerp(target, 1 - Math.exp(-dt * 6)); // eases into the run
     pos.addScaledVector(vel, dt);
     if (layout) {
       const b = layout.bounds;
@@ -451,10 +450,10 @@ export default function Player() {
     // Camera at eye height with a little head bob.
     const speed = Math.hypot(vel.x, vel.z);
     bob.current += dt * speed * 1.75;
-    const bobAmt = Math.min(1, speed / WALK_SPEED);
+    const bobAmt = Math.min(1, speed / RUN_SPEED);
     camera.position.set(pos.x, EYE_HEIGHT + Math.sin(bob.current * 2) * 0.03 * bobAmt, pos.z);
     camera.rotation.set(game.look.pitch, yaw, Math.sin(bob.current) * 0.006 * bobAmt);
-    setFov(camera, sprint && speed > WALK_SPEED ? 77 : 72, dt);
+    setFov(camera, 72, dt);
 
     // HUD: off-screen ball arrow (every frame) and goal prompt (5x a second).
     updateBallArrow(camera, get().size);
