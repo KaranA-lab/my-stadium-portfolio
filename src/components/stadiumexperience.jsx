@@ -1,160 +1,155 @@
-import React, { useRef, useEffect, useState } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, useGLTF, Environment } from '@react-three/drei';
-import { Physics, usePlane } from '@react-three/cannon';
-import * as THREE from 'three';
-import { useSetAtom, useAtomValue } from 'jotai';
-import { cameraZoomStartedAtom } from '../state/atoms';
+// src/components/stadiumexperience.jsx
+// Home page: a night-time stadium. ENTER drops you onto the pitch in first person.
+import React, { Suspense, useEffect, useLayoutEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Canvas } from '@react-three/fiber';
+import { useProgress } from '@react-three/drei';
+import { Physics } from '@react-three/rapier';
+import { useAtomValue, useSetAtom } from 'jotai';
+import { cameraZoomStartedAtom, gamePhaseAtom, goalBannerAtom, nearGoalAtom, projectsFoundAtom } from '../state/atoms';
+import { game, on, store } from '../state/gamestate';
+import { useStadiumLayout } from '../utils/stadiumlayout';
+import { unlockAudio, startCrowd, stopCrowd, cheer, playNet } from '../utils/sounds';
+import { glass } from '../utils/glass';
 
 import Football from './football';
 import Goal from './goal';
+import Pitch from './pitch';
+import Player from './player';
+import Crowd from './crowd';
+import Scoreboard from './scoreboard';
+import Atmosphere from './atmosphere';
 import { StadiumLights } from './stadiumlights';
-import GoalOverlay from './goaloverlay';
+import GameHud from './gamehud';
 import MobileJoystick from './mobilejoystick';
+import { IS_TOUCH, LOW_POWER } from '../state/quality';
 
-const CAMERA_OFFSET = new THREE.Vector3(0.4, 0.3, 0);
-const TOP_VIEW_POSITION = new THREE.Vector3(0, 25, 25);
-const CAMERA_TRANSITION_SPEED = 0.02;
+const setJoystick = ({ x, y }) => {
+  game.input.joystick = x || y ? { x, y } : null;
+};
 
-const StadiumWrapper = React.forwardRef((props, ref) => {
-  const { scene } = useGLTF('/assets/stadium.glb');
-
-  useEffect(() => {
-    scene.traverse((obj) => {
-      if (obj.isMesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-        if (obj.name === 'Pitch' && obj.geometry && ref) {
-          obj.geometry.computeBoundingBox();
-          ref.current = obj;
-        }
-      }
-    });
-  }, [scene, ref]);
-
-  scene.scale.set(0.5, 0.5, 0.5);
-  scene.position.set(0, 7, 0);
-  scene.rotation.y = Math.PI;
-
-  return <primitive object={scene} />;
-});
-
-function GroundPlane() {
-  const [ref] = usePlane(() => ({
-    rotation: [-Math.PI / 2, 0, 0],
-    position: [0, 6.83, 0],
-  }));
-
+function World() {
+  const { scene, layout, towers, seatMesh, buildingMesh, screen } = useStadiumLayout();
   return (
-    <mesh ref={ref} receiveShadow>
-      <planeGeometry args={[100, 100]} />
-      <meshStandardMaterial color="green" transparent opacity={0} />
-    </mesh>
+    <>
+      <Atmosphere towers={towers} />
+      <StadiumLights towers={towers} />
+      <primitive object={scene} />
+      {(seatMesh || buildingMesh) && <Crowd seatMesh={seatMesh} buildingMesh={buildingMesh} />}
+      {screen && <Scoreboard screen={screen} />}
+      <Physics gravity={[0, -9.81, 0]} timeStep={1 / 60}>
+        <Pitch layout={layout} />
+        {layout.goals.map((g) => (
+          <Goal key={g.index} goal={g} spotDistance={layout.spotDistance} />
+        ))}
+        <Football />
+        <Player />
+      </Physics>
+    </>
   );
 }
 
-function CameraController({ target, orbitControlsRef }) {
-  const { camera } = useThree();
-  const ballPosition = useRef(new THREE.Vector3());
-  const zoomStarted = useAtomValue(cameraZoomStartedAtom);
-
-  useEffect(() => {
-    let unsubscribe;
-    if (target.current?.api?.position) {
-      unsubscribe = target.current.api.position.subscribe(([x, y, z]) => {
-        ballPosition.current.set(x, y, z);
-      });
-    }
-    return () => unsubscribe?.();
-  }, [target]);
-
-  useFrame(() => {
-    const targetPos = ballPosition.current.clone();
-    const followTarget = targetPos.clone().add(CAMERA_OFFSET);
-
-    if (zoomStarted) {
-      camera.position.lerp(followTarget, CAMERA_TRANSITION_SPEED);
-      orbitControlsRef.current.target.lerp(targetPos, CAMERA_TRANSITION_SPEED);
-    } else {
-      camera.position.lerp(TOP_VIEW_POSITION, CAMERA_TRANSITION_SPEED);
-      orbitControlsRef.current.target.lerp(new THREE.Vector3(0, 8, 0), CAMERA_TRANSITION_SPEED);
-    }
-    orbitControlsRef.current.update();
-  });
-
-  return null;
+function EnterButton({ onEnter }) {
+  const { progress, active } = useProgress();
+  const ready = progress >= 100 && !active;
+  const [hover, setHover] = useState(false);
+  return (
+    <button
+      onClick={ready ? onEnter : undefined}
+      disabled={!ready}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        ...glass,
+        position: 'absolute',
+        bottom: '15%',
+        left: '50%',
+        transform: `translateX(-50%) translateY(${hover && ready ? -3 : 0}px)`,
+        padding: '1.05rem 3.4rem',
+        fontSize: '1.05rem',
+        fontWeight: 600,
+        letterSpacing: '0.38em',
+        textIndent: '0.38em',
+        borderRadius: '999px',
+        cursor: ready ? 'pointer' : 'default',
+        background: hover && ready
+          ? 'linear-gradient(135deg, rgba(255,255,255,0.28), rgba(255,255,255,0.12))'
+          : glass.background,
+        boxShadow: hover && ready
+          ? '0 14px 44px rgba(0,0,0,0.45), 0 0 28px rgba(255,61,154,0.25), inset 0 1px 0 rgba(255,255,255,0.45)'
+          : glass.boxShadow,
+        transition: 'transform 0.3s ease, background 0.3s ease, box-shadow 0.3s ease, opacity 0.3s ease',
+        opacity: ready ? 1 : 0.75,
+        zIndex: 10,
+        minWidth: '13rem',
+      }}
+    >
+      {ready ? 'ENTER' : `LOADING ${Math.round(progress)}%`}
+    </button>
+  );
 }
 
 export default function StadiumExperience() {
-  const boundsRef = useRef();
-  const ballRef = useRef();
-  const goalRefs = useRef([...Array(6)].map(() => React.createRef()));
-  const orbitControlsRef = useRef();
-  const setZoomStarted = useSetAtom(cameraZoomStartedAtom);
   const zoomStarted = useAtomValue(cameraZoomStartedAtom);
-
-  const [activeGoal, setActiveGoal] = useState(null);
-  const [showInstructions, setShowInstructions] = useState(false);
-  const [showGoalHint, setShowGoalHint] = useState(false);
+  const setZoomStarted = useSetAtom(cameraZoomStartedAtom);
+  const navigate = useNavigate();
+  const [leaving, setLeaving] = useState(false);
   const [textInView, setTextInView] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
-  const [joystickState, setJoystickState] = useState({ x: 0, y: 0 });
 
-  const netSoundRef = useRef(null);
-  const crowdAudioRef = useRef(null);
-
-  useEffect(() => {
-    setIsMobile(window.innerWidth <= 768);
-    setTimeout(() => setTextInView(true), 300);
+  // Fresh state every time the page mounts. Coming back from a project page
+  // (already entered before) resumes play where you were instead of the intro.
+  useState(() => {
+    game.resumeOnMount = game.hasPlayed && zoomStarted;
+    game.phase = 'intro';
+    game.overlayOpen = false;
+    game.scoredFrom = null;
+    game.stroke = null;
+    game.lastStroke = null;
+    game.shot = null;
+    game.hud.hint = null;
+  });
+  useLayoutEffect(() => {
+    store.set(goalBannerAtom, null);
+    store.set(nearGoalAtom, null);
+    store.set(gamePhaseAtom, 'intro');
   }, []);
 
   useEffect(() => {
-    netSoundRef.current = new Audio('/assets/net.mp3');
-    netSoundRef.current.volume = 0.4;
+    const id = setTimeout(() => setTextInView(true), 300);
+    return () => clearTimeout(id);
   }, []);
 
+  // GOAL! -> celebrate for a moment -> fade out -> open that project's page.
   useEffect(() => {
-    crowdAudioRef.current = new Audio('/assets/crowd.mp3');
-    crowdAudioRef.current.loop = true;
-    crowdAudioRef.current.volume = 0.09;
-  }, []);
+    const timers = [];
+    const off = on('goal', (index) => {
+      playNet();
+      cheer();
+      game.crowdExcite = 1.5;
+      game.overlayOpen = true; // freeze controls during the celebration
+      game.stroke = null;
+      game.scored.add(index);
+      store.set(projectsFoundAtom, game.scored.size);
+      store.set(goalBannerAtom, index);
+      timers.push(setTimeout(() => setLeaving(true), 1300));
+      timers.push(setTimeout(() => navigate(`/project-${index + 1}`), 1700));
+    });
+    return () => {
+      off();
+      timers.forEach(clearTimeout);
+    };
+  }, [navigate]);
 
   useEffect(() => {
-    if (!crowdAudioRef.current) return;
-    if (zoomStarted) {
-      crowdAudioRef.current.currentTime = 0;
-      crowdAudioRef.current.play().catch((err) =>
-        console.warn("Crowd audio failed to play:", err)
-      );
-    } else {
-      crowdAudioRef.current.pause();
-      crowdAudioRef.current.currentTime = 0;
-    }
+    if (zoomStarted) startCrowd();
+    else stopCrowd();
   }, [zoomStarted]);
 
-  useEffect(() => {
-    if (zoomStarted) {
-      setShowInstructions(true);
-      setShowGoalHint(false);
-      const timer = setTimeout(() => {
-        setShowInstructions(false);
-        setShowGoalHint(true);
-      }, 5000);
-      return () => clearTimeout(timer);
-    }
-  }, [zoomStarted]);
+  useEffect(() => () => stopCrowd(), []);
 
-  const handleGoalScore = (i) => {
-    setActiveGoal(i);
-    setShowGoalHint(false);
-    if (netSoundRef.current) {
-      netSoundRef.current.currentTime = 0;
-      netSoundRef.current.play();
-    }
-  };
-
-  const handleJoystickMove = ({ x, y }) => {
-    setJoystickState({ x, y });
+  const handleEnter = () => {
+    unlockAudio();
+    setZoomStarted(true);
   };
 
   return (
@@ -165,11 +160,7 @@ export default function StadiumExperience() {
             position: 'absolute',
             top: '10%',
             left: '50%',
-            transform: zoomStarted
-              ? 'translate(-50%, -200%)'
-              : textInView
-              ? 'translate(-50%, -50%)'
-              : 'translate(-50%, -100%)',
+            transform: textInView ? 'translate(-50%, -50%)' : 'translate(-50%, -100%)',
             fontSize: '5rem',
             color: 'white',
             fontWeight: '800',
@@ -177,7 +168,7 @@ export default function StadiumExperience() {
             fontFamily: 'Oswald, sans-serif',
             textShadow: '2px 2px 8px rgba(0,0,0,0.8)',
             transition: 'transform 1.3s ease, opacity 1.3s ease',
-            opacity: zoomStarted ? 0 : textInView ? 1 : 0,
+            opacity: textInView ? 1 : 0,
             pointerEvents: 'none',
             textAlign: 'center',
             width: '100%',
@@ -187,200 +178,40 @@ export default function StadiumExperience() {
         </h1>
       )}
 
-      {!zoomStarted && (
-        <div style={{
-          height: '100vh',
-          width: '100vw',
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          zIndex: 10,
-          background: 'transparent',
-        }}>
-          <button
-            onClick={() => setZoomStarted(true)}
-            style={{
-              position: 'absolute',
-              bottom: '15%',
-              left: '50%',
-              transform: 'translateX(-50%)',
-              padding: '1rem 2.5rem',
-              fontSize: '1rem',
-              border: '2px solid white',
-              background: 'transparent',
-              color: 'white',
-              borderRadius: '2rem',
-              cursor: 'pointer',
-              fontWeight: 'bold',
-              transition: 'all 0.3s ease',
-            }}
-            onMouseEnter={e => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.1)'}
-            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-          >
-            ENTER
-          </button>
-        </div>
-      )}
+      {!zoomStarted && <EnterButton onEnter={handleEnter} />}
 
-      {showInstructions && (
-        <div style={{
-          position: 'absolute',
-          top: '2rem',
-          left: '50%',
-          transform: 'translateX(-50%)',
-          backgroundColor: 'rgba(0,0,0,0.7)',
-          color: 'white',
-          padding: '1rem 2rem',
-          borderRadius: '1rem',
-          zIndex: 20,
-          fontSize: '0.9rem',
-          textAlign: 'center',
-          lineHeight: '1.5',
-        }}>
-          🎮 Use <strong>WASD</strong> to move the ball <br />
-          🖱️ Use <strong>Mouse</strong> to rotate the camera
-        </div>
-      )}
+      <GameHud overlayOpen={leaving} />
 
-      {showGoalHint && (
-        <div style={{
-          position: 'absolute',
-          top: '2rem',
-          right: '2rem',
-          backgroundColor: 'rgba(0,0,0,0.85)',
-          color: 'white',
-          padding: '0.7rem 1rem',
-          borderRadius: '1rem',
-          zIndex: 20,
-          fontSize: '0.95rem',
-          fontWeight: '500',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.6rem',
-          border: '1.5px solid white',
-          boxShadow: '0 0 6px rgba(255,255,255,0.1)',
-          maxWidth: '300px'
-        }}>
-          <span style={{
-            fontSize: '1.3rem',
-            animation: 'bounce 1.3s infinite'
-          }}>⚽</span>
-          <span>Score a goal to reveal a project!</span>
-        </div>
-      )}
+      {IS_TOUCH && zoomStarted && <MobileJoystick onMove={setJoystick} />}
 
-      {isMobile && zoomStarted && (
-        <MobileJoystick onMove={handleJoystickMove} />
-      )}
-
-      {activeGoal !== null && (
-        <GoalOverlay
-          goalIndex={activeGoal}
-          onClose={() => setActiveGoal(null)}
+      {leaving && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: '#05040a',
+            zIndex: 2000,
+            animation: 'fadeIn 0.4s ease both',
+          }}
         />
       )}
 
-      <Canvas
-        shadows
-        camera={{ position: TOP_VIEW_POSITION.toArray(), fov: 45 }}
-        style={{ width: '100vw', height: '100vh', background: '#101010' }}
-        gl={{ physicallyCorrectLights: true, toneMappingExposure: 0.18 }}
-      >
-        <fog attach="fog" args={['#12000c', 30, 90]} />
-        <React.Suspense fallback={null}>
-          <ambientLight intensity={0.01} />
-          <directionalLight
-            position={[10, 20, 10]}
-            intensity={0.6}
-            castShadow
-            shadow-mapSize-width={1024}
-            shadow-mapSize-height={1024}
-          />
-          <Environment preset="city" />
-
-          <Physics gravity={[0, -9.8, 0]}>
-            <StadiumWrapper ref={boundsRef} />
-            <StadiumLights boundsRef={boundsRef} />
-            <GroundPlane />
-            <Football
-              ref={ballRef}
-              controlsEnabled={zoomStarted}
-              boundsRef={boundsRef}
-              joystickInput={isMobile ? joystickState : null}
-            />
-            {[...Array(6)].map((_, i) => (
-              <Goal
-                key={i}
-                ref={goalRefs.current[i]}
-                position={[[-5.9, 7.45, -0.2], [-3.1, 7.45, -3.7], [5.78, 7.45, -0.2], [3.1, 7.45, -3.7], [3, 7.45, 3.23], [-3.1, 7.45, 3.23]][i]}
-                rotation={[[0, 1.58, 0], [0, 0, 0], [0, -Math.PI / 2, 0], [0, 0, 0], [0, -3.1, 0], [0, -3.1, 0]][i]}
-                netDistanceBehind={0.5}
-                onGoalScored={() => handleGoalScore(i)}
-              />
-            ))}
-          </Physics>
-
-          <CameraController target={ballRef} orbitControlsRef={orbitControlsRef} />
-          <OrbitControls
-            ref={orbitControlsRef}
-            enabled={zoomStarted}
-            enableZoom={false}
-            enablePan={true}
-            minPolarAngle={Math.PI / 3.5}
-            maxPolarAngle={Math.PI / 2.1}
-            minDistance={10}
-            maxDistance={25}
-          />
-        </React.Suspense>
-      </Canvas>
+      <div style={{ position: 'fixed', inset: 0, zIndex: 0 }}>
+        <Canvas
+          shadows
+          dpr={LOW_POWER ? [1, 1.25] : [1, 1.75]}
+          camera={{ position: [146, 90, 0], fov: 55, near: 0.05, far: 2000 }}
+          gl={{ antialias: false, powerPreference: 'high-performance' }}
+          style={{ background: '#05040a' }}
+          onCreated={({ gl }) => {
+            game.canvas = gl.domElement;
+          }}
+        >
+          <Suspense fallback={null}>
+            <World />
+          </Suspense>
+        </Canvas>
+      </div>
     </>
   );
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
