@@ -1,12 +1,13 @@
 // src/components/stadiumexperience.jsx
 // Home page: a night-time stadium. ENTER drops you onto the pitch in first person.
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useLayoutEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Canvas } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import { Physics } from '@react-three/rapier';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { cameraZoomStartedAtom, goalBannerAtom, projectsFoundAtom } from '../state/atoms';
-import { game, on, store, placeBallInFront } from '../state/gamestate';
+import { cameraZoomStartedAtom, gamePhaseAtom, goalBannerAtom, nearGoalAtom, projectsFoundAtom } from '../state/atoms';
+import { game, on, store } from '../state/gamestate';
 import { useStadiumLayout } from '../utils/stadiumlayout';
 import { unlockAudio, startCrowd, stopCrowd, cheer, playNet } from '../utils/sounds';
 import { glass } from '../utils/glass';
@@ -20,7 +21,6 @@ import Scoreboard from './scoreboard';
 import Atmosphere from './atmosphere';
 import { StadiumLights } from './stadiumlights';
 import GameHud from './gamehud';
-import GoalOverlay from './goaloverlay';
 import MobileJoystick from './mobilejoystick';
 
 function World() {
@@ -87,7 +87,8 @@ function EnterButton({ onEnter }) {
 export default function StadiumExperience() {
   const zoomStarted = useAtomValue(cameraZoomStartedAtom);
   const setZoomStarted = useSetAtom(cameraZoomStartedAtom);
-  const [activeGoal, setActiveGoal] = useState(null);
+  const navigate = useNavigate();
+  const [leaving, setLeaving] = useState(false);
   const [textInView, setTextInView] = useState(false);
   const [isMobile] = useState(() => window.innerWidth <= 768);
 
@@ -97,42 +98,45 @@ export default function StadiumExperience() {
     game.overlayOpen = false;
     game.scoredFrom = null;
     game.stroke = null;
+    game.lastStroke = null;
     game.shot = null;
+    game.hud.hint = null;
   });
+  useLayoutEffect(() => {
+    store.set(goalBannerAtom, null);
+    store.set(nearGoalAtom, null);
+    store.set(gamePhaseAtom, 'intro');
+  }, []);
 
   useEffect(() => {
     const id = setTimeout(() => setTextInView(true), 300);
     return () => clearTimeout(id);
   }, []);
 
-  useEffect(
-    () =>
-      on('goal', (index) => {
-        playNet();
-        cheer();
-        game.crowdExcite = 1.5;
-        game.scored.add(index);
-        store.set(projectsFoundAtom, game.scored.size);
-        store.set(goalBannerAtom, index);
-        setTimeout(() => {
-          store.set(goalBannerAtom, null);
-          if (game.phase !== 'play') return;
-          game.overlayOpen = true;
-          game.stroke = null;
-          setActiveGoal(index);
-        }, 1800);
-      }),
-    []
-  );
+  // GOAL! -> celebrate for a moment -> fade out -> open that project's page.
+  useEffect(() => {
+    const timers = [];
+    const off = on('goal', (index) => {
+      playNet();
+      cheer();
+      game.crowdExcite = 1.5;
+      game.overlayOpen = true; // freeze controls during the celebration
+      game.stroke = null;
+      game.scored.add(index);
+      store.set(projectsFoundAtom, game.scored.size);
+      store.set(goalBannerAtom, index);
+      timers.push(setTimeout(() => setLeaving(true), 1300));
+      timers.push(setTimeout(() => navigate(`/project-${index + 1}`), 1700));
+    });
+    return () => {
+      off();
+      timers.forEach(clearTimeout);
+    };
+  }, [navigate]);
 
   useEffect(() => {
-    if (zoomStarted) {
-      startCrowd();
-    } else {
-      stopCrowd();
-      setActiveGoal(null);
-      game.overlayOpen = false;
-    }
+    if (zoomStarted) startCrowd();
+    else stopCrowd();
   }, [zoomStarted]);
 
   useEffect(() => () => stopCrowd(), []);
@@ -140,13 +144,6 @@ export default function StadiumExperience() {
   const handleEnter = () => {
     unlockAudio();
     setZoomStarted(true);
-  };
-
-  const handleKeepPlaying = () => {
-    unlockAudio();
-    setActiveGoal(null);
-    game.overlayOpen = false;
-    placeBallInFront();
   };
 
   return (
@@ -177,7 +174,7 @@ export default function StadiumExperience() {
 
       {!zoomStarted && <EnterButton onEnter={handleEnter} />}
 
-      <GameHud overlayOpen={activeGoal !== null} />
+      <GameHud overlayOpen={leaving} />
 
       {isMobile && zoomStarted && (
         <MobileJoystick
@@ -187,7 +184,17 @@ export default function StadiumExperience() {
         />
       )}
 
-      {activeGoal !== null && <GoalOverlay goalIndex={activeGoal} onClose={handleKeepPlaying} />}
+      {leaving && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: '#05040a',
+            zIndex: 2000,
+            animation: 'fadeIn 0.4s ease both',
+          }}
+        />
+      )}
 
       <div style={{ position: 'fixed', inset: 0, zIndex: 0 }}>
         <Canvas

@@ -9,7 +9,7 @@ import { glass, glassDark } from '../utils/glass';
 
 const CONTROLS = [
   ['W A S D', 'Move and dribble'],
-  ['Click or draw', 'Shoot. Curve the line to bend it'],
+  ['Draw', 'A line from the ball into the goal to shoot'],
 ];
 
 function drawStroke(ctx, points, alpha, live) {
@@ -72,6 +72,94 @@ function drawArrow(ctx, { x, y, angle }, t) {
   ctx.restore();
 }
 
+// Animated "draw to shoot" guide: a curved path from the ball into the goal
+// that a glowing fingertip traces again and again, with a label.
+function drawHint(ctx, { from, to }, now) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy);
+  // Bow the path a little to the right to suggest you can curve it.
+  const c = { x: (from.x + to.x) / 2 + (-dy / len) * len * 0.2, y: (from.y + to.y) / 2 + (dx / len) * len * 0.2 };
+  const at = (k) => ({
+    x: (1 - k) * (1 - k) * from.x + 2 * (1 - k) * k * c.x + k * k * to.x,
+    y: (1 - k) * (1 - k) * from.y + 2 * (1 - k) * k * c.y + k * k * to.y,
+  });
+  const cycle = 1900;
+  const p = (now % cycle) / cycle;
+  const k = Math.min(1, p / 0.62); // trace, then hold
+  const fade = p < 0.8 ? 1 : 1 - (p - 0.8) / 0.2;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  // Faint dashed full path.
+  ctx.setLineDash([2, 12]);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.beginPath();
+  ctx.moveTo(from.x, from.y);
+  ctx.quadraticCurveTo(c.x, c.y, to.x, to.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Glowing traced part.
+  ctx.globalAlpha = fade;
+  ctx.shadowColor = 'rgba(56,225,255,0.95)';
+  ctx.shadowBlur = 14;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(from.x, from.y);
+  for (let i = 1; i <= 30; i++) {
+    const q = at((i / 30) * k);
+    ctx.lineTo(q.x, q.y);
+  }
+  ctx.stroke();
+
+  // Fingertip.
+  const tip = at(k);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(tip.x, tip.y, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(56,225,255,0.9)';
+  ctx.beginPath();
+  ctx.arc(tip.x, tip.y, 15 + Math.sin(now / 120) * 2, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // Target in the goal and a ring on the ball.
+  const pulse = 1 + Math.sin(now / 200) * 0.15;
+  ctx.shadowBlur = 10;
+  ctx.strokeStyle = 'rgba(56,225,255,0.95)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(to.x, to.y, 14 * pulse, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(from.x, from.y, 24, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Label beside the ball.
+  ctx.shadowBlur = 0;
+  const label = 'DRAW TO SHOOT';
+  ctx.font = '700 15px Oswald, sans-serif';
+  const w = ctx.measureText(label).width + 28;
+  const lx = Math.min(from.x + 36, window.innerWidth - w - 12);
+  const ly = from.y - 18;
+  ctx.fillStyle = 'rgba(10,5,18,0.6)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(lx, ly, w, 30, 15);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, lx + 14, ly + 15.5);
+  ctx.restore();
+}
+
 function OverlayCanvas() {
   const ref = useRef();
   useEffect(() => {
@@ -96,6 +184,7 @@ function OverlayCanvas() {
         if (a > 0) drawStroke(ctx, game.lastStroke.points, a, false);
         else game.lastStroke = null;
       }
+      if (playing && game.hud.hint && !game.stroke && !game.lastStroke) drawHint(ctx, game.hud.hint, now);
       if (playing && game.hud.arrow) drawArrow(ctx, game.hud.arrow, now);
       raf = requestAnimationFrame(frame);
     };
@@ -196,12 +285,12 @@ export default function GameHud({ overlayOpen }) {
             textAlign: 'center',
             zIndex: 7,
             pointerEvents: 'none',
-            animation: 'goalPop 0.4s ease both',
+            animation: 'fadeIn 0.4s ease both',
           }}
         >
           <div style={{ fontSize: '1.15rem', fontWeight: 600 }}>Score in a goal to open that project</div>
           <div style={{ fontSize: '0.85rem', opacity: 0.85, marginTop: '0.2rem' }}>
-            Run with W, turn with A and D, then click the goal to shoot
+            Draw a line from the ball into the goal to shoot. Curve it to bend the ball
           </div>
         </div>
       )}
@@ -227,7 +316,7 @@ export default function GameHud({ overlayOpen }) {
             {game.scored.has(nearGoal) ? '  ·  OPENED' : ''}
           </div>
           <div style={{ fontSize: '1.15rem', fontWeight: 600, margin: '0.15rem 0 0.3rem' }}>{PROJECT_TITLES[nearGoal]}</div>
-          <div style={{ fontSize: '0.85rem', opacity: 0.85 }}>Click the goal to shoot, or draw a curved line to bend it in</div>
+          <div style={{ fontSize: '0.85rem', opacity: 0.85 }}>Draw a line from the ball into the goal. Score to open this project</div>
         </div>
       )}
 

@@ -40,14 +40,15 @@ export const game = {
   input: { keys: new Set(), joystick: null },
   look: { yaw: -Math.PI / 2, pitch: VIEW_PITCH },
   player: { pos: new THREE.Vector3(), vel: new THREE.Vector3(), turning: false },
-  ball: { body: null, possessed: false },
+  ball: { body: null, world: null, possessed: false },
   shot: null, // active curved shot
   stroke: null, // shot being drawn
   lastStroke: null, // released shot, fading out on screen
   scoredFrom: null, // goal index while the ball sits in a net
   scored: new Set(),
+  shotsTaken: 0,
   crowdExcite: 0,
-  hud: { arrow: null, ballScreen: null },
+  hud: { arrow: null, hint: null }, // hint: animated "draw to shoot" guide line
 };
 
 if (import.meta.env.DEV) window.__game = game;

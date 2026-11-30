@@ -1,9 +1,8 @@
 // src/components/football.jsx
 // The match ball: a real-size (22 cm) physics ball that rolls, bounces and spins.
 import React, { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
-import { RigidBody, BallCollider } from '@react-three/rapier';
+import { RigidBody, BallCollider, useRapier } from '@react-three/rapier';
 import * as THREE from 'three';
 import { game, BALL_RADIUS, BALL_MASS, ROLL_DAMPING } from '../state/gamestate';
 import { playBounce, playPost } from '../utils/sounds';
@@ -41,16 +40,20 @@ export default function Football() {
     return holder;
   }, [scene]);
 
-  // Share the physics body with the rest of the game once Rapier has created it.
-  useFrame(() => {
-    if (body.current && game.ball.body !== body.current) game.ball.body = body.current;
-  });
-  useEffect(
-    () => () => {
-      game.ball.body = null;
-    },
-    []
-  );
+  // Share the physics body (and the world it lives in) with the rest of the game.
+  // Rapier creates the body in RigidBody's own effect, which runs before this one.
+  const { world } = useRapier();
+  useEffect(() => {
+    const mine = body.current;
+    game.ball.body = mine;
+    game.ball.world = world;
+    return () => {
+      if (game.ball.body === mine) {
+        game.ball.body = null;
+        game.ball.world = null;
+      }
+    };
+  }, [world]);
 
   const handleHit = ({ other }) => {
     const name = other.rigidBodyObject?.name;

@@ -209,6 +209,7 @@ export default function Player() {
     );
     game.shot = { elapsed: 0, tf, side, hit: false, restored: false };
     game.ball.possessed = false;
+    game.shotsTaken += 1;
     playKick(clamp(speed / 30, 0.4, 1));
   };
 
@@ -303,7 +304,7 @@ export default function Player() {
   // --- ball control, runs every physics step --------------------------------
   useBeforePhysicsStep((world) => {
     const body = game.ball.body;
-    if (!body) return;
+    if (!body || game.ball.world !== world) return;
     const h = world.timestep;
     const t = body.translation();
     const v = body.linvel();
@@ -455,8 +456,19 @@ export default function Player() {
     camera.rotation.set(game.look.pitch, yaw, Math.sin(bob.current) * 0.006 * bobAmt);
     setFov(camera, 72, dt);
 
-    // HUD: off-screen ball arrow (every frame) and goal prompt (5x a second).
-    updateBallArrow(camera, get().size);
+    // HUD: off-screen ball arrow and the "draw to shoot" guide (every frame),
+    // goal prompt (5x a second).
+    const size = get().size;
+    updateBallArrow(camera, size);
+    const showGuide =
+      layout &&
+      game.ball.possessed &&
+      !game.stroke &&
+      !game.shot &&
+      !game.overlayOpen &&
+      speed < 0.8 &&
+      (game.shotsTaken === 0 || game.nearGoal !== null);
+    game.hud.hint = showGuide ? guideLine(camera, size, layout) : null;
     hudTimer.current -= dt;
     if (hudTimer.current <= 0 && layout) {
       hudTimer.current = 0.2;
@@ -479,6 +491,37 @@ export default function Player() {
   });
 
   return null;
+}
+
+// Screen positions for the guide line: from the ball to the middle of the goal
+// you're lined up on (or the goal most in front of you). Null if either is off screen.
+const guideV = new THREE.Vector3();
+function toScreen(v, camera, size) {
+  guideV.copy(v).project(camera);
+  if (guideV.z > 1 || Math.abs(guideV.x) > 0.95 || Math.abs(guideV.y) > 0.95) return null;
+  return { x: ((guideV.x + 1) / 2) * size.width, y: ((1 - guideV.y) / 2) * size.height, ndcX: guideV.x };
+}
+function guideLine(camera, size, layout) {
+  const body = game.ball.body;
+  if (!body) return null;
+  const t = body.translation();
+  const from = toScreen(guideV.set(t.x, t.y, t.z), camera, size);
+  if (!from) return null;
+  let goal = game.nearGoal !== null ? layout.goals[game.nearGoal] : null;
+  let to = null;
+  if (goal) {
+    to = toScreen(new THREE.Vector3(0, GOAL_HEIGHT * 0.55, -0.4).applyMatrix4(goal.matrix), camera, size);
+  } else {
+    for (const g of layout.goals) {
+      const p = toScreen(new THREE.Vector3(0, GOAL_HEIGHT * 0.55, -0.4).applyMatrix4(g.matrix), camera, size);
+      if (p && (!to || Math.abs(p.ndcX) < Math.abs(to.ndcX))) {
+        to = p;
+        goal = g;
+      }
+    }
+  }
+  if (!to || from.y - to.y < 40) return null;
+  return { from, to, goal: goal.index };
 }
 
 function setFov(camera, fov, dt) {

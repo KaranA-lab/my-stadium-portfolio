@@ -108,7 +108,7 @@ export default function Goal({ goal, spotDistance }) {
   // Runs every physics step so even a 30 m/s shot can't skip past it.
   useBeforePhysicsStep((world) => {
     const body = game.ball.body;
-    if (!body) return;
+    if (!body || game.ball.world !== world) return;
     const s = sim.current;
     const t = body.translation();
     ballLocal.set(t.x, t.y, t.z).applyMatrix4(goal.inverse);
