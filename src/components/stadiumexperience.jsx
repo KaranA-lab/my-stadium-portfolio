@@ -92,8 +92,10 @@ export default function StadiumExperience() {
   const [textInView, setTextInView] = useState(false);
   const [isMobile] = useState(() => window.innerWidth <= 768);
 
-  // Fresh state every time the page mounts (e.g. coming back from a project).
+  // Fresh state every time the page mounts. Coming back from a project page
+  // (already entered before) resumes play where you were instead of the intro.
   useState(() => {
+    game.resumeOnMount = game.hasPlayed && zoomStarted;
     game.phase = 'intro';
     game.overlayOpen = false;
     game.scoredFrom = null;

@@ -237,7 +237,7 @@ export default function GameHud({ overlayOpen }) {
 
   // A short "how to play" card when you first land on the pitch.
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || game.shotsTaken > 0) return;
     setShowIntro(true);
     const id = setTimeout(() => setShowIntro(false), 6000);
     return () => clearTimeout(id);

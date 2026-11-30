@@ -34,7 +34,8 @@ import { playKick } from '../utils/sounds';
 const GRAVITY = 9.81;
 const STEP = 1 / 60; // physics step
 const CLICK_PX = 25; // shorter than this = a click, not a drawn line
-const BALL_RETURN_AFTER = 2; // seconds a lost ball sits still before it comes back
+const BALL_RETURN_AFTER = 1; // seconds a missed ball sits still before it comes back
+const OUT_RETURN_AFTER = 0.4; // seconds a ball can be out of play before it comes back
 const UP = new THREE.Vector3(0, 1, 0);
 const ORIGIN = new THREE.Vector3(0, 2, 0);
 
@@ -122,11 +123,22 @@ export default function Player() {
   const bob = useRef(0);
   const hudTimer = useRef(0);
   const idleBall = useRef(0);
+  const outBall = useRef(0);
 
   // --- phase changes from the ENTER button / navbar --------------------------
   useEffect(() => {
     if (zoomStarted) {
-      if (game.phase === 'intro') {
+      if (game.phase === 'intro' && game.resumeOnMount) {
+        // Back from a project page: carry on from where you were, no fly-in.
+        game.resumeOnMount = false;
+        placeBallInFront();
+        camera.position.set(game.player.pos.x, EYE_HEIGHT, game.player.pos.z);
+        camera.rotation.set(game.look.pitch, game.look.yaw, 0, 'YXZ');
+        camera.fov = 72;
+        camera.updateProjectionMatrix();
+        game.phase = 'play';
+        setAtom(gamePhaseAtom, 'play');
+      } else if (game.phase === 'intro') {
         resetPlayerAndBall();
         fly.current.progress = 0;
         fly.current.fromPos.copy(camera.position);
@@ -339,8 +351,25 @@ export default function Player() {
     else if (!game.shot && dist < 2.6 && t.y < 0.45 && ballSpeed < 12) game.ball.possessed = true;
     else if (dist > 3.4) game.ball.possessed = false;
 
-    // A missed ball that has stopped away from you rolls back to your feet.
-    if (!game.ball.possessed && !game.shot && game.phase === 'play' && !game.overlayOpen && game.scoredFrom === null) {
+    // A loose ball comes straight back to your feet: quickly once it's over the
+    // touchline or goal line (and not in a goal), or once a miss stops rolling.
+    const loose = !game.ball.possessed && game.phase === 'play' && !game.overlayOpen && game.scoredFrom === null;
+    const layout = game.layout;
+    const out =
+      layout &&
+      (Math.abs(t.x) > layout.length / 2 + BALL_RADIUS || Math.abs(t.z) > layout.width / 2 + BALL_RADIUS);
+    if (loose && out) {
+      outBall.current += h;
+      if (outBall.current > OUT_RETURN_AFTER) {
+        outBall.current = 0;
+        idleBall.current = 0;
+        placeBallInFront();
+        return;
+      }
+    } else {
+      outBall.current = 0;
+    }
+    if (loose && !game.shot) {
       idleBall.current = ballSpeed < 0.6 ? idleBall.current + h : 0;
       if (idleBall.current > BALL_RETURN_AFTER) {
         idleBall.current = 0;
@@ -414,6 +443,7 @@ export default function Player() {
       setFov(camera, 72, dt);
       if (f.progress >= 1) {
         game.phase = 'play';
+        game.hasPlayed = true;
         setAtom(gamePhaseAtom, 'play');
       }
       return;

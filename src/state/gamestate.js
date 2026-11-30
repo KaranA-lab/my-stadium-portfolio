@@ -34,7 +34,9 @@ export const PROJECT_TITLES = [
 
 export const game = {
   phase: 'intro', // 'intro' (orbiting overview) | 'entering' (fly-in) | 'play' (first person)
-  overlayOpen: false, // project card on screen
+  hasPlayed: false, // been on the pitch at least once this visit
+  resumeOnMount: false, // coming back from a project page: skip the fly-in
+  overlayOpen: false, // celebrating a goal; controls frozen
   layout: null,
   canvas: null,
   input: { keys: new Set(), joystick: null },
@@ -127,8 +129,17 @@ export function placeBall(x, z) {
 }
 
 // Put the ball down in front of the player (after a goal, or on R).
+// Always lands inside the pitch lines, so it never spawns in a net or out of play.
 export function placeBallInFront(distance = 1.8) {
   const { yaw } = game.look;
   const p = game.player.pos;
-  placeBall(p.x - Math.sin(yaw) * distance, p.z - Math.cos(yaw) * distance);
+  let x = p.x - Math.sin(yaw) * distance;
+  let z = p.z - Math.cos(yaw) * distance;
+  if (game.layout) {
+    const hx = game.layout.length / 2 - 1;
+    const hz = game.layout.width / 2 - 1;
+    x = Math.max(-hx, Math.min(hx, x));
+    z = Math.max(-hz, Math.min(hz, z));
+  }
+  placeBall(x, z);
 }
