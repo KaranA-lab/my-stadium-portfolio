@@ -22,6 +22,11 @@ import Atmosphere from './atmosphere';
 import { StadiumLights } from './stadiumlights';
 import GameHud from './gamehud';
 import MobileJoystick from './mobilejoystick';
+import { IS_TOUCH, LOW_POWER } from '../state/quality';
+
+const setJoystick = ({ x, y }) => {
+  game.input.joystick = x || y ? { x, y } : null;
+};
 
 function World() {
   const { scene, layout, towers, seatMesh, buildingMesh, screen } = useStadiumLayout();
@@ -90,7 +95,6 @@ export default function StadiumExperience() {
   const navigate = useNavigate();
   const [leaving, setLeaving] = useState(false);
   const [textInView, setTextInView] = useState(false);
-  const [isMobile] = useState(() => window.innerWidth <= 768);
 
   // Fresh state every time the page mounts. Coming back from a project page
   // (already entered before) resumes play where you were instead of the intro.
@@ -178,13 +182,7 @@ export default function StadiumExperience() {
 
       <GameHud overlayOpen={leaving} />
 
-      {isMobile && zoomStarted && (
-        <MobileJoystick
-          onMove={({ x, y }) => {
-            game.input.joystick = x || y ? { x, y } : null;
-          }}
-        />
-      )}
+      {IS_TOUCH && zoomStarted && <MobileJoystick onMove={setJoystick} />}
 
       {leaving && (
         <div
@@ -201,7 +199,7 @@ export default function StadiumExperience() {
       <div style={{ position: 'fixed', inset: 0, zIndex: 0 }}>
         <Canvas
           shadows
-          dpr={[1, 1.75]}
+          dpr={LOW_POWER ? [1, 1.25] : [1, 1.75]}
           camera={{ position: [146, 90, 0], fov: 55, near: 0.05, far: 2000 }}
           gl={{ antialias: false, powerPreference: 'high-performance' }}
           style={{ background: '#05040a' }}

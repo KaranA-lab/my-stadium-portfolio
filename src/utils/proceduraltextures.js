@@ -26,10 +26,10 @@ export function whenFontReady(draw) {
 // ---------------------------------------------------------------------------
 // Pitch: mowing stripes, colour variation, worn goalmouths and the markings.
 // Canvas x = world x, canvas y = world z (the plane is laid flat with -PI/2 on X).
-export function createPitchTexture(length, width, margin, sideGoalX) {
+export function createPitchTexture(length, width, margin, sideGoalX, resolution = 4096) {
   const totalL = length + margin * 2;
   const totalW = width + margin * 2;
-  const cw = 4096;
+  const cw = resolution;
   const px = cw / totalL; // pixels per metre
   const ch = Math.round(totalW * px);
   const canvas = makeCanvas(cw, ch);

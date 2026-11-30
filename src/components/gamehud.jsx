@@ -6,11 +6,16 @@ import { useAtomValue } from 'jotai';
 import { gamePhaseAtom, nearGoalAtom, goalBannerAtom, toastAtom } from '../state/atoms';
 import { game, PROJECT_TITLES } from '../state/gamestate';
 import { glass, glassDark } from '../utils/glass';
+import { IS_TOUCH } from '../state/quality';
 
 const CONTROLS = [
   ['W A S D', 'Move and dribble'],
-  ['Draw', 'A line from the ball into the goal to shoot'],
+  ['Drag', 'Look around'],
+  ['Draw from the ball', 'Shoot into the goal'],
 ];
+const INTRO_TEXT = IS_TOUCH
+  ? 'Move with the joystick, swipe to look around, and draw a line from the ball into the goal to shoot'
+  : 'Draw a line from the ball into the goal to shoot. Drag anywhere else to look around';
 
 function drawStroke(ctx, points, alpha, live) {
   if (points.length < 2) return;
@@ -239,7 +244,7 @@ export default function GameHud({ overlayOpen }) {
   useEffect(() => {
     if (!playing || game.shotsTaken > 0) return;
     setShowIntro(true);
-    const id = setTimeout(() => setShowIntro(false), 6000);
+    const id = setTimeout(() => setShowIntro(false), IS_TOUCH ? 9000 : 6000);
     return () => clearTimeout(id);
   }, [playing]);
 
@@ -248,7 +253,7 @@ export default function GameHud({ overlayOpen }) {
       <OverlayCanvas />
       <Toast />
 
-      {playing && !overlayOpen && (
+      {playing && !overlayOpen && !IS_TOUCH && (
         <div
           style={{
             ...glassDark,
@@ -280,6 +285,8 @@ export default function GameHud({ overlayOpen }) {
             left: '50%',
             top: '5.2rem',
             transform: 'translateX(-50%)',
+            width: 'max-content',
+            maxWidth: 'min(560px, 88vw)',
             padding: '0.85rem 1.6rem',
             borderRadius: '1rem',
             textAlign: 'center',
@@ -289,9 +296,7 @@ export default function GameHud({ overlayOpen }) {
           }}
         >
           <div style={{ fontSize: '1.15rem', fontWeight: 600 }}>Score in a goal to open that project</div>
-          <div style={{ fontSize: '0.85rem', opacity: 0.85, marginTop: '0.2rem' }}>
-            Draw a line from the ball into the goal to shoot. Curve it to bend the ball
-          </div>
+          <div style={{ fontSize: '0.85rem', opacity: 0.85, marginTop: '0.2rem' }}>{INTRO_TEXT}</div>
         </div>
       )}
 
@@ -303,7 +308,8 @@ export default function GameHud({ overlayOpen }) {
             left: '50%',
             top: '5.2rem',
             transform: 'translateX(-50%)',
-            maxWidth: 'min(560px, 70vw)',
+            width: 'max-content',
+            maxWidth: 'min(560px, 88vw)',
             padding: '0.85rem 1.6rem',
             borderRadius: '1rem',
             textAlign: 'center',

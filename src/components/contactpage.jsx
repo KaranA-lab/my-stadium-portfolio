@@ -13,14 +13,18 @@ export default function ContactPage() {
   return (
     <div
       style={{
-        minHeight: '100vh',
+        // Fills the screen and scrolls on its own (the site body never scrolls).
+        position: 'fixed',
+        inset: 0,
+        overflowY: 'auto',
+        WebkitOverflowScrolling: 'touch',
         backgroundColor: '#1c1c1c',
         color: 'white',
         display: 'flex',
+        alignItems: isMobile ? 'flex-start' : 'center',
         justifyContent: 'center',
-        padding: isMobile ? '2rem 1rem' : '4rem 2rem',
+        padding: isMobile ? '5.5rem 1.25rem 3rem' : '5.5rem 2rem 3rem',
         fontFamily: 'Oswald, sans-serif',
-        overflowY: 'auto',
       }}
     >
       <div

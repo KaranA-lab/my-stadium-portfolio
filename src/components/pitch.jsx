@@ -6,6 +6,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { RigidBody, CuboidCollider } from '@react-three/rapier';
 import * as THREE from 'three';
 import { BOARD_GAP_END, BOARD_GAP_SIDE } from '../state/gamestate';
+import { LOW_POWER } from '../state/quality';
 import { createPitchTexture, createGrassDetail, createLedTexture } from '../utils/proceduraltextures';
 
 const MARGIN = 9; // grass beyond the lines
@@ -17,7 +18,7 @@ function useGrassMaterial(length, width) {
   const { gl } = useThree();
   const material = useMemo(() => {
     const aniso = gl.capabilities.getMaxAnisotropy();
-    const map = createPitchTexture(length, width, MARGIN, length * 0.25);
+    const map = createPitchTexture(length, width, MARGIN, length * 0.25, LOW_POWER ? 2048 : 4096);
     map.anisotropy = aniso;
     const detail = createGrassDetail();
     const repeat = new THREE.Vector2((length + MARGIN * 2) / 1.8, (width + MARGIN * 2) / 1.8);

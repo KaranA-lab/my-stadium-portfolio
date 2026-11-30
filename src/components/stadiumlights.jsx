@@ -4,10 +4,12 @@
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { createLampTexture } from '../utils/proceduraltextures';
+import { LOW_POWER } from '../state/quality';
 
 const housingMat = new THREE.MeshStandardMaterial({ color: '#1c1d22', roughness: 0.5, metalness: 0.6 });
 
-function Floodlight({ top, lampMat }) {
+function Floodlight({ top, lampMat, shadows }) {
+  const shadowSize = LOW_POWER ? 1024 : 2048;
   const { headPos, quaternion, target, aim } = useMemo(() => {
     const headPos = top.clone().add(new THREE.Vector3(0, 1.6, 0));
     const aim = new THREE.Vector3(top.x * 0.05, 0, top.z * 0.05);
@@ -41,9 +43,9 @@ function Floodlight({ top, lampMat }) {
         penumbra={0.85}
         decay={2}
         distance={0}
-        castShadow
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
+        castShadow={shadows}
+        shadow-mapSize-width={shadowSize}
+        shadow-mapSize-height={shadowSize}
         shadow-bias={-0.00015}
         shadow-normalBias={0.04}
         shadow-camera-near={8}
@@ -68,7 +70,7 @@ export function StadiumLights({ towers }) {
   return (
     <>
       {towers.map((top, i) => (
-        <Floodlight key={i} top={top} lampMat={lampMat} />
+        <Floodlight key={i} top={top} lampMat={lampMat} shadows={!LOW_POWER || i % 2 === 0} />
       ))}
       <hemisphereLight args={['#8a90d6', '#1d3a1f', 1.1]} />
       {/* Moonlight so the stands and roofs read against the sky */}

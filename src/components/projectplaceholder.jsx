@@ -48,8 +48,12 @@ export default function ProjectPlaceholder({ projectId }) {
   return (
     <div
       style={{
-        height: '100vh',
-        padding: '2rem',
+        // Fills the screen and scrolls on its own (the site body never scrolls).
+        position: 'fixed',
+        inset: 0,
+        overflowY: 'auto',
+        WebkitOverflowScrolling: 'touch',
+        padding: '5.5rem 2rem 3rem',
         backgroundColor: '#111',
         backgroundImage: backgroundImage ? `url(${backgroundImage})` : 'none',
         backgroundSize: 'cover',

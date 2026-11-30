@@ -6,8 +6,9 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { game } from '../state/gamestate';
+import { LOW_POWER } from '../state/quality';
 
-const MAX_PEOPLE = 14000;
+const MAX_PEOPLE = LOW_POWER ? 5000 : 14000;
 const SPACING = 0.62; // metres between seats
 const SHIRTS = ['#e8e8ee', '#7b2cbf', '#ff3d9a', '#1f1f28', '#2d6cdf', '#d92e2e', '#f2c14e', '#3a3a46', '#9d4edd', '#ffffff'];
 

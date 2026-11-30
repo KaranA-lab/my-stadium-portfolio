@@ -6,6 +6,7 @@ import { Stars, Environment, Lightformer } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette, ToneMapping } from '@react-three/postprocessing';
 import { ToneMappingMode } from 'postprocessing';
 import * as THREE from 'three';
+import { LOW_POWER } from '../state/quality';
 
 function SkyDome() {
   const material = useMemo(
@@ -50,11 +51,11 @@ export default function Atmosphere({ towers }) {
   return (
     <>
       <SkyDome />
-      <Stars radius={420} depth={120} count={4000} factor={7} saturation={0} fade speed={0.4} />
+      <Stars radius={420} depth={120} count={LOW_POWER ? 2000 : 4000} factor={7} saturation={0} fade speed={0.4} />
       <fogExp2 attach="fog" args={['#0d0816', 0.0032]} />
 
       {/* Reflections: the floodlights mirrored in the ball and frame */}
-      <Environment resolution={256} frames={1} environmentIntensity={0.8}>
+      <Environment resolution={LOW_POWER ? 128 : 256} frames={1} environmentIntensity={0.8}>
         <color attach="background" args={['#06040c']} />
         {towers.map((t, i) => (
           <Lightformer
@@ -70,7 +71,7 @@ export default function Atmosphere({ towers }) {
         <Lightformer form="rect" intensity={0.4} color="#2f6b2a" position={[0, -20, 0]} rotation-x={Math.PI / 2} scale={[80, 80, 1]} />
       </Environment>
 
-      <EffectComposer multisampling={4}>
+      <EffectComposer multisampling={LOW_POWER ? 0 : 4}>
         <Bloom mipmapBlur intensity={0.8} luminanceThreshold={1.35} luminanceSmoothing={0.3} />
         <Vignette offset={0.28} darkness={0.62} />
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
