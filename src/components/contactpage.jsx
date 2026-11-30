@@ -95,8 +95,8 @@ export default function ContactPage() {
             lineHeight: 2,
             textAlign: isMobile ? 'center' : 'left'
           }}>
-            <div>📞 <strong>+91 9677 395 335</strong></div>
-            <div>📍 <strong>London, United Kingdom</strong></div>
+            <div>📞 <strong>+91 96773 95335</strong></div>
+            <div>📍 <strong>Chennai, Tamil Nadu</strong></div>
             <div>🌐 <strong>karananilkumar.in</strong></div>
           </div>
         </div>
