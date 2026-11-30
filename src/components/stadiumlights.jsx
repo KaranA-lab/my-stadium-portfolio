@@ -1,76 +1,78 @@
-// src/components/StadiumLights.jsx
-import React, { useRef, useEffect } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+// src/components/stadiumlights.jsx
+// Floodlights: a glowing lamp bank on top of each tower, aimed at the pitch,
+// with a shadow-casting spotlight. Night matches get four soft ball shadows.
+import React, { useMemo } from 'react';
 import * as THREE from 'three';
+import { createLampTexture } from '../utils/proceduraltextures';
 
-export function StadiumLights({ boundsRef }) {
-  const lights = useRef([]);
-  const targets = useRef([]);
-  const { scene } = useThree();
+const housingMat = new THREE.MeshStandardMaterial({ color: '#1c1d22', roughness: 0.5, metalness: 0.6 });
 
-  // Create and add light targets to the scene once
-  useEffect(() => {
-    targets.current = Array.from({ length: 4 }, () => {
-      const target = new THREE.Object3D();
-      scene.add(target);
-      return target;
-    });
-
-    return () => {
-      targets.current.forEach(target => scene.remove(target));
-    };
-  }, [scene]);
-
-  useFrame(() => {
-    const bounds = boundsRef.current?.geometry?.boundingBox;
-    if (!bounds) return;
-
-    const corners = [
-      [bounds.min.x, 30, bounds.min.z],
-      [bounds.max.x, 30, bounds.min.z],
-      [bounds.min.x, 30, bounds.max.z],
-      [bounds.max.x, 30, bounds.max.z],
-    ];
-
-    const centerX = (bounds.min.x + bounds.max.x) / 2;
-    const centerZ = (bounds.min.z + bounds.max.z) / 2;
-
-    corners.forEach((corner, idx) => {
-      const light = lights.current[idx];
-      const target = targets.current[idx];
-      if (light && target) {
-        light.position.set(...corner);
-        target.position.set(centerX, 7, centerZ); // pitch center
-        light.target = target;
-        light.target.updateMatrixWorld();
-      }
-    });
-  });
+function Floodlight({ top, lampMat }) {
+  const { headPos, quaternion, target, aim } = useMemo(() => {
+    const headPos = top.clone().add(new THREE.Vector3(0, 1.6, 0));
+    const aim = new THREE.Vector3(top.x * 0.05, 0, top.z * 0.05);
+    const m = new THREE.Matrix4().lookAt(headPos, aim, new THREE.Vector3(0, 1, 0));
+    const quaternion = new THREE.Quaternion().setFromRotationMatrix(m);
+    const target = new THREE.Object3D();
+    target.position.copy(aim);
+    return { headPos, quaternion, target, aim };
+  }, [top]);
 
   return (
     <>
-      {Array.from({ length: 4 }).map((_, i) => (
-        <spotLight
-          key={i}
-          ref={(el) => (lights.current[i] = el)}
-          angle={0.4}
-          intensity={12}
-          penumbra={1}
-          decay={2}
-          distance={150}
-          color="white"
-          castShadow
-          shadow-mapSize-width={1024}
-          shadow-mapSize-height={1024}
-        />
-      ))}
+      <primitive object={target} />
+      <group position={headPos} quaternion={quaternion}>
+        {/* Lamp bank faces -z (towards the pitch) */}
+        <mesh castShadow>
+          <boxGeometry args={[9, 4.4, 0.6]} />
+          <primitive object={housingMat} attach="material" />
+        </mesh>
+        <mesh position={[0, 0, -0.31]} rotation-y={Math.PI}>
+          <planeGeometry args={[8.4, 3.9]} />
+          <primitive object={lampMat} attach="material" />
+        </mesh>
+      </group>
+      <spotLight
+        position={headPos.clone().add(new THREE.Vector3().subVectors(aim, headPos).normalize().multiplyScalar(1.2))}
+        target={target}
+        color="#fff4e2"
+        intensity={6500}
+        angle={0.95}
+        penumbra={0.85}
+        decay={2}
+        distance={0}
+        castShadow
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
+        shadow-bias={-0.00015}
+        shadow-normalBias={0.04}
+        shadow-camera-near={8}
+        shadow-camera-far={220}
+      />
     </>
   );
 }
 
-
-
-
-
-
-
+export function StadiumLights({ towers }) {
+  const lampMat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: '#000000',
+        emissive: '#ffffff',
+        emissiveMap: createLampTexture(),
+        emissiveIntensity: 9,
+        toneMapped: false,
+      }),
+    []
+  );
+  return (
+    <>
+      {towers.map((top, i) => (
+        <Floodlight key={i} top={top} lampMat={lampMat} />
+      ))}
+      <hemisphereLight args={['#8a90d6', '#1d3a1f', 1.1]} />
+      {/* Moonlight so the stands and roofs read against the sky */}
+      <directionalLight position={[-60, 120, 40]} intensity={0.55} color="#aab4ff" />
+    </>
+  );
+}

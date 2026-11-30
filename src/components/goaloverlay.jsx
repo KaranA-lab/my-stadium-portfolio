@@ -1,75 +1,69 @@
 // src/components/goaloverlay.jsx
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-
-const projectData = [
-  { id: 1, title: 'Alexander Babu: Ticket Booking Website' },
-  { id: 2, title: 'RMKV : Wedding Collection' },
-  { id: 3, title: 'Classmate Notebook: E-commerce Website' },
-  { id: 4, title: 'Deepsense Company Website' },
-  { id: 5, title: 'Naturals Bridal landing page' },
-  { id: 6, title: 'MTR Spices Landing Page' },
-];
+import { PROJECT_TITLES } from '../state/gamestate';
+import { glass } from '../utils/glass';
 
 export default function GoalOverlay({ goalIndex, onClose }) {
   const navigate = useNavigate();
-  const project = projectData[goalIndex];
-
-  const handleClick = () => {
-    navigate(`/project-${project.id}`);
-  };
+  const title = PROJECT_TITLES[goalIndex];
 
   return (
     <div
       style={{
-        position: 'absolute',
-        top: '20%',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        backgroundColor: 'rgba(0,0,0,0.85)',
-        padding: '1.5rem 2rem',
-        borderRadius: '1rem',
-        color: 'white',
+        position: 'fixed',
+        inset: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
         zIndex: 1000,
-        textAlign: 'center',
+        background: 'rgba(5,2,10,0.3)',
         fontFamily: 'Oswald, sans-serif',
       }}
     >
-      <h2 style={{ marginBottom: '1rem' }}>{project.title}</h2>
-      <button
-        onClick={handleClick}
+      <div
         style={{
-          background: 'white',
-          color: 'black',
-          border: 'none',
-          padding: '0.75rem 1.5rem',
-          borderRadius: '0.5rem',
-          cursor: 'pointer',
-          fontWeight: 'bold',
+          ...glass,
+          padding: '2rem 2.6rem',
+          borderRadius: '1.4rem',
+          textAlign: 'center',
+          maxWidth: 'min(520px, 90vw)',
+          animation: 'goalPop 0.45s cubic-bezier(.2,1.3,.4,1) both',
         }}
       >
-        View Project
-      </button>
-      <button
-        onClick={onClose}
-        style={{
-          marginTop: '1rem',
-          background: 'transparent',
-          color: 'white',
-          border: '1px solid white',
-          padding: '0.5rem 1rem',
-          borderRadius: '0.5rem',
-          cursor: 'pointer',
-          display: 'block',
-          marginLeft: 'auto',
-          marginRight: 'auto',
-        }}
-      >
-        Close
-      </button>
+        <div style={{ fontSize: '0.8rem', letterSpacing: '0.3em', color: '#9fe9ff' }}>PROJECT 0{goalIndex + 1}</div>
+        <h2 style={{ fontSize: '2rem', margin: '0.4rem 0 1.4rem', lineHeight: 1.15 }}>{title}</h2>
+        <div style={{ display: 'flex', gap: '0.8rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+          <button
+            onClick={() => navigate(`/project-${goalIndex + 1}`)}
+            style={{
+              background: '#fff',
+              color: '#120018',
+              border: 'none',
+              padding: '0.8rem 1.6rem',
+              borderRadius: '999px',
+              cursor: 'pointer',
+              fontWeight: 700,
+              letterSpacing: '0.08em',
+            }}
+          >
+            VIEW PROJECT
+          </button>
+          <button
+            onClick={onClose}
+            style={{
+              ...glass,
+              padding: '0.8rem 1.6rem',
+              borderRadius: '999px',
+              cursor: 'pointer',
+              fontWeight: 600,
+              letterSpacing: '0.08em',
+            }}
+          >
+            KEEP PLAYING
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
-
-
-
